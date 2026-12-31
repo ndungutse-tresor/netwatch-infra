@@ -1,0 +1,14 @@
+#!/bin/bash
+# Runs once, as root, the first time the server boots. Log: /var/log/cloud-init-output.log
+set -euxo pipefail
+
+apt-get update
+apt-get install -y docker.io
+systemctl enable --now docker
+usermod -aG docker ubuntu   # lets the ubuntu user (and the deploy pipeline) run docker without sudo
+
+docker pull ${image}
+docker run -d --name netwatch --restart unless-stopped \
+  -p 80:8000 \
+  -e TARGETS="${targets}" \
+  ${image}

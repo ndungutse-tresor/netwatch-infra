@@ -1,0 +1,57 @@
+# Deploys a chosen image version to the server over SSH. Started by hand from the Actions tab
+# ("Run workflow"), so nothing reaches the server unless I ask for it.
+#
+# Repository secrets needed (Settings > Secrets and variables > Actions):
+#   SERVER_IP       the public_ip output from terraform
+#   SSH_PRIVATE_KEY contents of ~/.ssh/netwatch (the private key matching the server's public key)
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Image tag to deploy (a commit like 3f2a1bc, or latest)"
+        required: true
+        default: latest
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production   # lets you add a required reviewer in GitHub settings later
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/netwatch-api:${{ inputs.tag }}
+    steps:
+      - name: Set up the SSH key
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SERVER_IP: ${{ secrets.SERVER_IP }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "$SERVER_IP" >> ~/.ssh/known_hosts
+
+      - name: Pull the new image and restart the container
+        env:
+          SERVER_IP: ${{ secrets.SERVER_IP }}
+        run: |
+          ssh "ubuntu@$SERVER_IP" bash -s -- "$IMAGE" <<'REMOTE'
+          set -euo pipefail
+          image=$1
+          docker pull "$image"
+          targets=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' netwatch 2>/dev/null | sed -n 's/^TARGETS=//p' || true)
+          docker rm -f netwatch 2>/dev/null || true
+          docker run -d --name netwatch --restart unless-stopped -p 80:8000 \
+            -e TARGETS="${targets:-1.1.1.1:53,google.com:443}" "$image"
+          docker image prune -f
+          REMOTE
+
+      - name: Check the site answers
+        env:
+          SERVER_IP: ${{ secrets.SERVER_IP }}
+        run: |
+          for _ in $(seq 1 20); do
+            if curl -fs "http://$SERVER_IP/health"; then echo; echo "Deployed ${{ inputs.tag }}"; exit 0; fi
+            sleep 3
+          done
+          echo "Server did not answer on /health"; exit 1

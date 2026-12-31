@@ -1,0 +1,23 @@
+# Checks the Terraform code on every push. It never touches AWS: no credentials are given to it.
+name: Terraform check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: terraform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - name: Formatting
+        run: terraform fmt -check -recursive
+      - name: Init without a backend (downloads the AWS provider only)
+        run: terraform init -backend=false -input=false
+      - name: Validate
+        run: terraform validate

@@ -1,0 +1,4 @@
+# Copy to terraform.tfvars and fill in. terraform.tfvars is ignored by git.
+my_ip_cidr = "YOUR.PUBLIC.IP.HERE/32"
+# region   = "eu-west-1"
+# image    = "ghcr.io/ndungutse-tresor/netwatch-api:latest"
